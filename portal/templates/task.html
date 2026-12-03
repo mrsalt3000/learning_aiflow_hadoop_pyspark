@@ -16,6 +16,16 @@
   </div>
 </section>
 
+{% if theory_links %}
+<section class="theory-links-panel">
+  <span>Теория по теме:</span>
+  {% for item in theory_links %}
+  <a href="/theory/{{ item.slug }}?from={{ request.url.path | urlencode }}">{{ item.title }}</a>
+  {% endfor %}
+  <a href="/theory/glossary?from={{ request.url.path | urlencode }}">Словарь терминов</a>
+</section>
+{% endif %}
+
 <section class="panel theory">
   <h2>Теория</h2>
   <div class="rich">{{ task.theory | safe }}</div>

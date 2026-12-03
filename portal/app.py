@@ -20,6 +20,13 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from content import PRODUCTS, TABLES, TASKS
+from theory import (
+    THEORY_BY_SLUG,
+    THEORY_PAGES,
+    missing_task_theory,
+    pages_for_task,
+    tasks_for_page,
+)
 
 APP_DIR = Path(__file__).resolve().parent
 DB_PATH = os.getenv("PORTAL_DB", "/data/portal.db")
@@ -41,7 +48,7 @@ app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="stati
 templates = Jinja2Templates(directory=str(APP_DIR / "templates"))
 
 TASKS_BY_ID = {task["id"]: task for task in TASKS}
-TOPIC_LABELS = {"pyspark": "PySpark", "yarn": "YARN"}
+TOPIC_LABELS = {"pyspark": "PySpark", "yarn": "YARN", "airflow": "Airflow"}
 DIFFICULTY_LABELS = {"basic": "базовая", "medium": "средняя", "hard": "сложная"}
 
 STATUS_CACHE: tuple[float, list[dict[str, Any]]] | None = None
@@ -85,7 +92,7 @@ def solved_ids() -> set[str]:
 def progress_summary() -> dict[str, Any]:
     solved = solved_ids()
     by_topic = {}
-    for topic in ("pyspark", "yarn"):
+    for topic in ("pyspark", "yarn", "airflow"):
         total = sum(1 for task in TASKS if task["topic"] == topic)
         done = sum(1 for task in TASKS if task["topic"] == topic and task["id"] in solved)
         by_topic[topic] = {"solved": done, "total": total}
@@ -182,6 +189,11 @@ def statuses() -> list[dict[str, Any]]:
 @app.on_event("startup")
 def on_startup() -> None:
     init_db()
+    missing = missing_task_theory([task["id"] for task in TASKS])
+    if missing:
+        raise RuntimeError(
+            "У задач нет ссылок на теорию: " + ", ".join(missing)
+        )
 
 
 def _hdfs_request(method: str, path: str, params: dict[str, str] | None = None) -> Any:
@@ -218,6 +230,54 @@ def index(request: Request):
     )
 
 
+@app.get("/theory")
+def theory_index(request: Request):
+    return templates.TemplateResponse(
+        "theory/index.html",
+        {
+            "request": request,
+            "active": "theory",
+            "pages": THEORY_PAGES,
+        },
+    )
+
+
+@app.get("/theory/{slug}")
+def theory_page(request: Request, slug: str):
+    page = THEORY_BY_SLUG.get(slug)
+    if not page:
+        raise HTTPException(status_code=404, detail="theory page not found")
+
+    from_path = request.query_params.get("from", "")
+    if not (from_path.startswith("/") and not from_path.startswith("//")):
+        from_path = ""
+
+    if from_path.startswith("/tasks/"):
+        back_label = "← К задаче"
+    elif from_path.startswith("/tasks"):
+        back_label = "← К задачнику"
+    elif from_path:
+        back_label = "← Назад"
+    else:
+        from_path = "/theory"
+        back_label = "← К теории"
+
+    return templates.TemplateResponse(
+        "theory/page.html",
+        {
+            "request": request,
+            "active": "theory",
+            "page": page,
+            "pages": THEORY_PAGES,
+            "back_url": from_path,
+            "back_label": back_label,
+            "from_path": from_path,
+            "related_tasks": tasks_for_page(slug, TASKS),
+            "topic_labels": TOPIC_LABELS,
+        },
+    )
+
+
 @app.get("/tasks")
 def tasks_page(request: Request):
     progress = progress_summary()
@@ -250,6 +310,7 @@ def task_page(request: Request, task_id: str):
             "active": "tasks",
             "task": task,
             "solved": task_id in solved_ids(),
+            "theory_links": pages_for_task(task),
             "topic_labels": TOPIC_LABELS,
             "difficulty_labels": DIFFICULTY_LABELS,
         },
@@ -261,6 +322,7 @@ def solutions_page(request: Request):
     groups = {
         "pyspark": [task for task in TASKS if task["topic"] == "pyspark"],
         "yarn": [task for task in TASKS if task["topic"] == "yarn"],
+        "airflow": [task for task in TASKS if task["topic"] == "airflow"],
     }
     return templates.TemplateResponse(
         "solutions.html",

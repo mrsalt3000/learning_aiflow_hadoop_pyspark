@@ -3,7 +3,7 @@
 Воспроизводимый локальный стенд для WSL2 (Ubuntu): HDFS хранит данные, Spark
 считает, Airflow оркестрирует. Поднимается одной командой `docker compose up -d`.
 Портал на `:8090` — единая точка входа: ссылки на Airflow, YARN, Jupyter, Spark и
-HDFS, задачник 12+8 с подсказками/решебником и учебные таблицы.
+HDFS, задачник 14+8+6 с подсказками/решебником и учебные таблицы.
 DAG `spark_hdfs_demo` кладёт файл в HDFS через WebHDFS, запускает PySpark WordCount
 через `SparkSubmitOperator` и проверяет, что в HDFS появились `_SUCCESS` и `part-*`.
 
@@ -75,6 +75,7 @@ swap=4GB
 .
 ├── docker-compose.yml
 ├── .env                          # AIRFLOW_UID=50000, пароли, зеркала, ресурсы воркера
+├── AGENTS.md                     # правила: задача ↔ теория, проверки портала
 ├── docker/
 │   ├── airflow/
 │   │   ├── Dockerfile            # Airflow 2.6.3 + Java 11 + Spark 3.3.4 + pyspark 3.3.4
@@ -85,9 +86,10 @@ swap=4GB
 │   └── portal/Dockerfile         # FastAPI + SQLite
 ├── portal/
 │   ├── app.py                    # страницы, API статусов и прогресса
-│   ├── content.py                # 22 задачи, 7 таблиц, продукты
+│   ├── content.py                # 28 задач, 7 таблиц, продукты
+│   ├── theory.py                 # 7 страниц теории, SVG-схемы, связи задач
 │   ├── requirements.txt
-│   ├── templates/
+│   ├── templates/                # включая templates/theory/
 │   └── static/
 ├── notebooks/
 │   ├── 01_wordcount_hdfs.ipynb       # Spark standalone + HDFS
@@ -102,11 +104,14 @@ swap=4GB
 │   └── namenode-entrypoint.sh    # идемпотентный format + запуск NameNode
 ├── dags/
 │   ├── spark_hdfs_demo.py        # Spark standalone
-│   └── spark_hdfs_demo_yarn.py   # Spark on YARN
+│   ├── spark_hdfs_demo_yarn.py   # Spark on YARN
+│   └── airflow_incidents.py      # 6 учебных инцидентов Airflow
 ├── jobs/
 │   ├── wordcount.py
 │   ├── input.txt
-│   └── create_lab_tables.py      # Parquet-таблицы /data/tasks для задачника
+│   ├── create_lab_tables.py      # Parquet-таблицы /data/tasks для задачника
+│   ├── airflow_skew_job.py       # Spark-джоба для инцидента skew
+│   └── seed_airflow_incidents.py # исторические запуски без ожидания
 ├── data/                         # общий volume (./data → /opt/data)
 ├── logs/                         # логи Airflow (chown в airflow-init)
 └── plugins/
@@ -203,6 +208,20 @@ docker compose exec namenode hdfs dfs -ls /data/tasks
 
 DAG также запускается из UI: `spark_hdfs_demo` → Trigger DAG.
 
+## Инциденты Airflow
+
+Шесть DAG-ов лежат в `dags/airflow_incidents.py` и намеренно оставлены «сломанными»:
+`airflow_oom_incident`, `airflow_skew_incident`, `airflow_zombie_incident`,
+`airflow_retry_incident`, `airflow_pool_incident`, `airflow_sla_incident`.
+Сервис `airflow-seed` один раз создаёт для них исторические запуски с датами,
+состояниями и логами — ждать выполнения тяжёлых задач не нужно. Сам seeder
+идемпотентен: при повторном `docker compose up -d` он пересоздаёт только эти
+учебные запуски. `airflow-seed` завершается с кодом 0, как и `airflow-init`.
+
+Все шесть DAG-ов созданы paused (`is_paused_upon_creation=True`), чтобы scheduler
+не начал выполнять их сам. Запускать вручную не обязательно: в портале у каждой
+задачи есть конкретный run_id и путь в Airflow UI.
+
 ## Как устроено
 
 - **HDFS.** Один NameNode (`namenode:9000`, UI `:9870`) и один DataNode.
@@ -280,8 +299,13 @@ docker compose exec namenode hdfs dfs -ls /data/out_yarn_jupyter
 
 - **Обзор** — карточки Airflow, YARN, Jupyter, Spark и HDFS со статусами (портал
   опрашивает их изнутри docker-сети каждые 15 секунд) и ссылками;
-- **Задачник** — 14 задач по оптимизации PySpark и 8 по диагностике YARN, фильтры
-  по теме/сложности/статусу, у каждой 2–3 подсказки;
+- **Теория** — 7 страниц: архитектура стенда, основные элементы PySpark, путь выполнения Spark-запроса,
+  HDFS-блоки и репликация, драйвер/executor/resource manager, best practices и
+  словарь терминов. На страницах есть inline-SVG-схемы; из каждой задачи идут
+  ссылки на подходящие разделы, кнопка «Назад» возвращает на задачу через `?from=`;
+- **Задачник** — 14 задач по оптимизации PySpark, 8 по диагностике YARN и 6 по
+  инцидентам Airflow, фильтры по теме/сложности/статусу, у каждой 2–3 подсказки;
+  исторические запуски Airflow создаются без ожидания (см. `airflow-seed`);
 - **Решебник** — все разборы с кодом и командами;
 - **Таблицы** — схемы, пути Parquet и быстрый старт;
 - **Сброс HDFS** — кнопка на странице «Таблицы»: удаляет пользовательские каталоги в
@@ -290,17 +314,22 @@ docker compose exec namenode hdfs dfs -ls /data/out_yarn_jupyter
 
 Прогресс хранится в SQLite в volume `portal-data` (`/data/portal.db`): отметка
 «решено» на странице задачи, сброс — `curl -X POST http://localhost:8090/api/progress/reset`.
-Контент задач и таблиц лежит в `portal/content.py`.
+Контент задач и таблиц лежит в `portal/content.py`, теория и связи задач со
+страницами — в `portal/theory.py`.
+
+Правила проекта — в `AGENTS.md`: каждая задача обязана иметь явные ссылки на
+подходящие страницы теории, обратная навигация идёт через `?from=`, а новые
+теоретические разделы сопровождаются схемами и проверкой покрытия.
 
 Учебные таблицы (Parquet в HDFS, создаются `jobs/create_lab_tables.py`):
 
 | Таблица | Строк | Зачем |
 |---|---|---|
 | `users` | 1 000 000 | маленький справочник для broadcast |
-| `products` | 20 000 | категории и цены |
-| `orders` | 10 000 000, 3 партиции `dt` | join, pruning, агрегации |
-| `events` | 20 000 000, 3 партиции `dt` | перекос: `user_id=1` — 60% строк |
-| `events_small` | 20 000 000, 200 файлов | задача про small files |
+| `products` | 60 000 | категории и цены |
+| `orders` | 30 000 000, 3 партиции `dt` | join, pruning, агрегации |
+| `events` | 60 000 000, 3 партиции `dt` | перекос: `user_id=1` — 60% строк |
+| `events_small` | 60 000 000, 200 файлов | задача про small files |
 | `yarn_apps` | 40 | ACCEPTED/FAILED/SUCCEEDED и diagnostics |
 | `yarn_containers` | 200 | exit code 137/143, память, узел |
 

@@ -23,7 +23,40 @@ async function refreshStatuses() {
 refreshStatuses();
 setInterval(refreshStatuses, 15000);
 
+const FILTER_STORAGE_KEY = "hadoop-lab.task-filters";
+const FILTER_VALUES = {
+  topic: ["all", "pyspark", "yarn", "airflow"],
+  difficulty: ["all", "basic", "medium", "hard"],
+  status: ["all", "unsolved", "solved"],
+};
 const filterState = { topic: "all", difficulty: "all", status: "all" };
+
+function loadFilterState() {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(FILTER_STORAGE_KEY) || "{}");
+    for (const type of Object.keys(filterState)) {
+      if (FILTER_VALUES[type].includes(stored[type])) filterState[type] = stored[type];
+    }
+  } catch (error) {
+    // localStorage may be unavailable or contain broken JSON; defaults are fine.
+  }
+}
+
+function saveFilterState() {
+  try {
+    window.localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(filterState));
+  } catch (error) {
+    // private mode / disabled storage: filters still work for the current page.
+  }
+}
+
+function syncFilterButtons() {
+  for (const type of Object.keys(filterState)) {
+    document.querySelectorAll(`[data-filter="${type}"]`).forEach((button) => {
+      button.classList.toggle("active", button.dataset.value === filterState[type]);
+    });
+  }
+}
 
 function applyFilters() {
   const cards = Array.from(document.querySelectorAll(".task-card"));
@@ -43,14 +76,17 @@ function applyFilters() {
   if (empty) empty.hidden = visible > 0;
 }
 
+loadFilterState();
+syncFilterButtons();
+applyFilters();
+
 document.querySelectorAll("[data-filter]").forEach((button) => {
   button.addEventListener("click", () => {
     const type = button.dataset.filter;
     filterState[type] = button.dataset.value;
-    document
-      .querySelectorAll(`[data-filter="${type}"]`)
-      .forEach((item) => item.classList.toggle("active", item === button));
+    syncFilterButtons();
     applyFilters();
+    saveFilterState();
   });
 });
 
@@ -270,6 +306,42 @@ const GLOSSARY = {
     what: "Дополнительная память контейнера сверх executor.memory (обычно 384 МБ).",
     onByDefault: "spark.executor.memoryOverhead; YARN учитывает её в контейнере.",
     when: "Exit 137 / killed for memory — увеличьте overhead или уменьшите executor.memory.",
+  },
+  "oom": {
+    title: "OOM — Out Of Memory",
+    what: "Процессу не хватило памяти; Linux OOM killer завершает его сигналом SIGKILL (exit 137).",
+    onByDefault: "Само не проходит; retries не помогают.",
+    when: "collect(), слишком большой executor или мало memoryOverhead — уменьшайте данные или добавляйте память.",
+  },
+  "sla": {
+    title: "SLA — Service Level Agreement",
+    what: "Обещание, к какому времени задача должна завершиться.",
+    onByDefault: "Задаётся у task через sla=timedelta(...); проверяется scheduler-ом.",
+    when: "Для отчётных задач; SLA miss — сигнал, но не остановка задачи.",
+  },
+  "sla miss": {
+    title: "SLA miss",
+    what: "Запись Airflow о том, что Task Instance не уложился в SLA.",
+    onByDefault: "Видна в Browse → SLA Misses; уведомления — через sla_miss_callback.",
+    when: "Задача успешна, но отчёт опоздал — смотрите фактическое время и причину задержки.",
+  },
+  "zombie task": {
+    title: "Zombie task",
+    what: "Task Instance числится running, но scheduler давно не получал heartbeat.",
+    onByDefault: "Порог zombie_task_threshold (обычно 300 с); затем задача переводится в failed.",
+    when: "Задача зависла, worker умер или потеряна сеть — лечите причину, а не только Clear.",
+  },
+  "pool": {
+    title: "Pool",
+    what: "Именованный лимит слотов Airflow для одновременных задач.",
+    onByDefault: "Задачи без пула идут в default_pool; размер задаётся в Admin → Pools.",
+    when: "Задачи в queued при свободном CPU — проверьте slots и pool_slots.",
+  },
+  "localexecutor": {
+    title: "LocalExecutor",
+    what: "Исполнитель Airflow, который запускает задачи в процессе scheduler-а (в стенде — в его контейнере).",
+    onByDefault: "В стенде AIRFLOW__CORE__EXECUTOR=LocalExecutor.",
+    when: "Нет изоляции памяти по задачам: OOM одной задачи может затронуть контейнер scheduler-а.",
   },
 };
 

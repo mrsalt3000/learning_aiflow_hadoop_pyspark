@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}{{ page.title }} — теория Hadoop Lab{% endblock %}
+{% block content %}
+<a class="back" href="{{ back_url }}">{{ back_label }}</a>
+
+<section class="theory-hero">
+  <div>
+    <span class="eyebrow">{{ page.kicker }}</span>
+    <h1>{{ page.title }}</h1>
+    <p>{{ page.summary }}</p>
+  </div>
+  <span class="theory-read">{{ page.read }}</span>
+</section>
+
+<div class="theory-layout">
+  <aside class="theory-side">
+    <a class="theory-all" href="/theory">Все разделы теории</a>
+    {% if page.toc %}
+    <nav class="theory-toc" aria-label="Содержание страницы">
+      <span>На этой странице</span>
+      {% for anchor, label in page.toc %}
+      <a href="#{{ anchor }}">{{ label }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+    <nav class="theory-switch" aria-label="Другие разделы">
+      <span>Другие разделы</span>
+      {% for item in pages if item.slug != page.slug %}
+      <a href="/theory/{{ item.slug }}{% if from_path %}?from={{ from_path | urlencode }}{% endif %}">{{ item.title }}</a>
+      {% endfor %}
+    </nav>
+  </aside>
+
+  <article class="theory-body rich">
+    {{ page.body | safe }}
+  </article>
+</div>
+
+{% if related_tasks %}
+<section class="panel theory-related">
+  <h2>Задачи по этой теме</h2>
+  <div class="theory-task-links">
+    {% for task in related_tasks %}
+    <a href="/tasks/{{ task.id }}">
+      <span class="badge topic-{{ task.topic }}">{{ topic_labels[task.topic] }}</span>
+      {{ task.title }}
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

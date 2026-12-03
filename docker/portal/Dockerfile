@@ -20,7 +20,7 @@ RUN set -eux; \
     [ "$ok" = "1" ]; \
     pip check
 
-COPY portal/app.py portal/content.py /app/
+COPY portal/app.py portal/content.py portal/theory.py /app/
 COPY portal/templates /app/templates
 COPY portal/static /app/static
 

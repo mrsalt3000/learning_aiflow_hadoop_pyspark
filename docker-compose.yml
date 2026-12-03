@@ -108,6 +108,23 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  airflow-seed:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        set -euo pipefail
+        python /opt/jobs/seed_airflow_incidents.py
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+      airflow-webserver:
+        condition: service_healthy
+    restart: "no"
+
   spark-master:
     build:
       context: .

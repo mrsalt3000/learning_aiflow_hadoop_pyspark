@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Теория — Hadoop Lab{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <span class="eyebrow">теория</span>
+    <h1>Как устроен стенд</h1>
+    <p>Архитектура, путь запроса, HDFS, runtime Spark и практические конфиги — со схемами и без внешних ссылок. Начните с архитектуры, затем переходите к тому, что нужно по задаче.</p>
+  </div>
+  <div class="theory-count">
+    <b>{{ pages|length }}</b>
+    <span>разделов</span>
+  </div>
+</section>
+
+<div class="theory-grid">
+  {% for page in pages %}
+  <a class="theory-card" href="/theory/{{ page.slug }}?from=/theory">
+    <div class="theory-card-top">
+      <span class="theory-kicker">{{ page.kicker }}</span>
+      <span class="theory-read">{{ page.read }}</span>
+    </div>
+    <h2>{{ page.title }}</h2>
+    <p>{{ page.summary }}</p>
+    <span class="theory-open">Читать →</span>
+  </a>
+  {% endfor %}
+</div>
+
+<section class="panel theory-howto">
+  <h2>Как этим пользоваться</h2>
+  <ol class="steps">
+    <li>Откройте <a href="/theory/architecture?from=/theory">архитектуру</a>, чтобы понять, кто где живёт.</li>
+    <li>Перед задачей по PySpark — <a href="/theory/pyspark-elements?from=/theory">основные элементы PySpark</a>, <a href="/theory/execution?from=/theory">путь запроса</a> и <a href="/theory/storage?from=/theory">HDFS</a>.</li>
+    <li>Перед настройкой сессии — <a href="/theory/spark-runtime?from=/theory">драйвер/executor</a> и <a href="/theory/best-practices?from=/theory">best practices</a>.</li>
+    <li>Незнакомый термин ищите в <a href="/theory/glossary?from=/theory">словаре</a>.</li>
+  </ol>
+</section>
+{% endblock %}

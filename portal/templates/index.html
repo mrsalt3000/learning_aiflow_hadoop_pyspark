@@ -4,13 +4,14 @@
 <section class="hero">
   <div class="hero-copy">
     <span class="eyebrow">учебный стенд</span>
-    <h1>Один вход во все продукты<br>и задачник по PySpark/YARN</h1>
+    <h1>Один вход во все продукты<br>и задачник по PySpark/YARN/Airflow</h1>
     <p>
       HDFS хранит данные, Spark считает, YARN выдаёт ресурсы, Airflow оркестрирует.
       Переходите в любой продукт и возвращайтесь к задачам с подсказками и разбором.
     </p>
     <div class="hero-actions">
       <a class="btn btn-primary" href="/tasks">К задачам →</a>
+      <a class="btn" href="/theory">Теория и схемы</a>
       <a class="btn" href="/tables">Посмотреть таблицы</a>
     </div>
   </div>
@@ -26,6 +27,10 @@
     <div class="stat">
       <b>{{ stats.by_topic.yarn.solved }}<span>/{{ stats.by_topic.yarn.total }}</span></b>
       <small>YARN</small>
+    </div>
+    <div class="stat">
+      <b>{{ stats.by_topic.airflow.solved }}<span>/{{ stats.by_topic.airflow.total }}</span></b>
+      <small>Airflow</small>
     </div>
   </div>
 </section>
@@ -56,10 +61,15 @@
 
 <section class="section">
   <div class="quick-grid">
+    <a class="quick-card" href="/theory">
+      <span class="quick-kicker">архитектура · HDFS · runtime</span>
+      <h3>Теория</h3>
+      <p>Схемы стенда, путь запроса, блоки и репликация, драйвер/executor и конфиги.</p>
+    </a>
     <a class="quick-card" href="/tasks">
-      <span class="quick-kicker">14 + 8</span>
+      <span class="quick-kicker">14 + 8 + 6</span>
       <h3>Задачник</h3>
-      <p>Оптимизация PySpark и диагностика YARN: условия, подсказки, отметки о решении.</p>
+      <p>Оптимизация PySpark, диагностика YARN и инциденты Airflow: условия, подсказки, отметки о решении.</p>
     </a>
     <a class="quick-card" href="/solutions">
       <span class="quick-kicker">решебник</span>

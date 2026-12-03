@@ -5,7 +5,7 @@
   <div>
     <span class="eyebrow">практика</span>
     <h1>Задачник</h1>
-    <p>14 задач по оптимизации PySpark и 8 по диагностике YARN. У каждой — подсказки и разбор.</p>
+    <p>14 задач по оптимизации PySpark, 8 по диагностике YARN и 6 по инцидентам Airflow. У каждой — подсказки и разбор.</p>
   </div>
   <div class="progress-box">
     <b>{{ stats.solved }} / {{ stats.total }}</b>
@@ -19,6 +19,7 @@
     <button class="chip active" data-filter="topic" data-value="all">Все <span>{{ tasks|length }}</span></button>
     <button class="chip" data-filter="topic" data-value="pyspark">PySpark <span>{{ counts['pyspark'] }}</span></button>
     <button class="chip" data-filter="topic" data-value="yarn">YARN <span>{{ counts['yarn'] }}</span></button>
+    <button class="chip" data-filter="topic" data-value="airflow">Airflow <span>{{ counts['airflow'] }}</span></button>
   </div>
   <div class="filter-group" data-filter-group="difficulty">
     <button class="chip active" data-filter="difficulty" data-value="all">Любая сложность</button>

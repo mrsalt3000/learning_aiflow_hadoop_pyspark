@@ -26,10 +26,10 @@ from pyspark.sql.types import (
 BASE = "hdfs://namenode:9000/data/tasks"
 SEED = 42
 N_USERS = 1_000_000
-N_PRODUCTS = 20_000
-N_ORDERS = 10_000_000
-N_EVENTS = 20_000_000
-PARTS = 32
+N_PRODUCTS = 60_000
+N_ORDERS = 30_000_000
+N_EVENTS = 60_000_000
+PARTS = 64
 DATES = ["2024-01-01", "2024-01-02", "2024-01-03"]
 REGIONS = ["RU", "KZ", "BY", "AM", "GE"]
 SEGMENTS = ["new", "regular", "vip"]
@@ -223,7 +223,7 @@ def build_yarn_containers(rng: random.Random) -> list[tuple]:
 def main() -> None:
     spark = SparkSession.builder.appName("create-lab-tables").getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
-    spark.conf.set("spark.sql.shuffle.partitions", "32")
+    spark.conf.set("spark.sql.shuffle.partitions", "64")
 
     users = build_users(spark)
     products = build_products(spark)
