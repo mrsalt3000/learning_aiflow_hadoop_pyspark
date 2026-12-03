@@ -1,0 +1,290 @@
+"""Портал учебного стенда: продукты, задачник, решебник, таблицы, прогресс."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import urllib.error
+import urllib.request
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel
+
+from content import PRODUCTS, TABLES, TASKS
+
+APP_DIR = Path(__file__).resolve().parent
+DB_PATH = os.getenv("PORTAL_DB", "/data/portal.db")
+
+app = FastAPI(title="Hadoop Lab Portal", docs_url=None, redoc_url=None)
+app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
+templates = Jinja2Templates(directory=str(APP_DIR / "templates"))
+
+TASKS_BY_ID = {task["id"]: task for task in TASKS}
+TOPIC_LABELS = {"pyspark": "PySpark", "yarn": "YARN"}
+DIFFICULTY_LABELS = {"basic": "базовая", "medium": "средняя", "hard": "сложная"}
+
+STATUS_CACHE: tuple[float, list[dict[str, Any]]] | None = None
+STATUS_TTL = 5.0
+
+
+class SolvedPayload(BaseModel):
+    solved: bool
+
+
+def db() -> sqlite3.Connection:
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=10)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db() -> None:
+    with db() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS progress (
+                task_id TEXT PRIMARY KEY,
+                solved INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+
+
+def solved_ids() -> set[str]:
+    with db() as conn:
+        rows = conn.execute("SELECT task_id FROM progress WHERE solved = 1").fetchall()
+    return {row["task_id"] for row in rows}
+
+
+def progress_summary() -> dict[str, Any]:
+    solved = solved_ids()
+    by_topic = {}
+    for topic in ("pyspark", "yarn"):
+        total = sum(1 for task in TASKS if task["topic"] == topic)
+        done = sum(1 for task in TASKS if task["topic"] == topic and task["id"] in solved)
+        by_topic[topic] = {"solved": done, "total": total}
+    return {
+        "solved": len(solved),
+        "total": len(TASKS),
+        "by_topic": by_topic,
+        "solved_ids": solved,
+    }
+
+
+def _get_json(url: str, timeout: float = 2.5) -> Any:
+    request = urllib.request.Request(url, headers={"User-Agent": "hadoop-lab-portal/1.0"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read(200_000).decode("utf-8"))
+
+
+def _service_status(service_id: str) -> dict[str, str]:
+    try:
+        if service_id == "airflow":
+            data = _get_json(os.getenv("AIRFLOW_HEALTH_URL", "http://airflow-webserver:8080/health"))
+            scheduler = data.get("scheduler", {}).get("status", "?")
+            metadata = data.get("metadatabase", {}).get("status", "?")
+            return {
+                "status": "up" if scheduler == "healthy" and metadata == "healthy" else "warn",
+                "detail": f"scheduler: {scheduler}, db: {metadata}",
+            }
+        if service_id == "yarn":
+            data = _get_json(os.getenv("YARN_HEALTH_URL", "http://resourcemanager:8088/ws/v1/cluster/info"))
+            info = data.get("clusterInfo", {})
+            state = info.get("state", "?")
+            try:
+                metrics = _get_json(
+                    os.getenv(
+                        "YARN_METRICS_URL",
+                        "http://resourcemanager:8088/ws/v1/cluster/metrics",
+                    )
+                )
+                nodes = metrics.get("clusterMetrics", {}).get("activeNodes", "?")
+            except Exception:  # noqa: BLE001 - метрики не должны ломать статус
+                nodes = "?"
+            return {
+                "status": "up" if state == "STARTED" else "warn",
+                "detail": f"{state}, узлов: {nodes}",
+            }
+        if service_id == "jupyter":
+            data = _get_json(os.getenv("JUPYTER_HEALTH_URL", "http://jupyter:8888/api"))
+            return {"status": "up", "detail": f"Jupyter {data.get('version', '?')}"}
+        if service_id == "spark":
+            data = _get_json(os.getenv("SPARK_HEALTH_URL", "http://spark-master:8080/json/"))
+            state = data.get("status", "?")
+            workers = data.get("aliveworkers", 0)
+            return {
+                "status": "up" if state == "ALIVE" else "warn",
+                "detail": f"{state}, воркеров: {workers}",
+            }
+        if service_id == "hdfs":
+            url = os.getenv(
+                "HDFS_HEALTH_URL",
+                "http://namenode:9870/jmx?qry=Hadoop:service=NameNode,name=NameNodeStatus",
+            )
+            data = _get_json(url)
+            beans = data.get("beans") or [{}]
+            state = beans[0].get("State", "?")
+            return {
+                "status": "up" if str(state).lower() == "active" else "warn",
+                "detail": f"NameNode: {state}",
+            }
+    except Exception as exc:  # noqa: BLE001 - статус должен показывать любую ошибку
+        return {"status": "down", "detail": type(exc).__name__ + ": " + str(exc)[:90]}
+    return {"status": "down", "detail": "нет проверки"}
+
+
+def statuses() -> list[dict[str, Any]]:
+    global STATUS_CACHE
+    now = datetime.now(tz=timezone.utc).timestamp()
+    if STATUS_CACHE and now - STATUS_CACHE[0] < STATUS_TTL:
+        return STATUS_CACHE[1]
+    result = []
+    for product in PRODUCTS:
+        check = _service_status(product["id"])
+        result.append(
+            {
+                "id": product["id"],
+                "status": check["status"],
+                "detail": check["detail"],
+                "checked_at": datetime.now().strftime("%H:%M:%S"),
+            }
+        )
+    STATUS_CACHE = (now, result)
+    return result
+
+
+@app.on_event("startup")
+def on_startup() -> None:
+    init_db()
+
+
+@app.get("/")
+def index(request: Request):
+    progress = progress_summary()
+    return templates.TemplateResponse(
+        "index.html",
+        {
+            "request": request,
+            "active": "index",
+            "products": PRODUCTS,
+            "stats": progress,
+            "tables_count": len(TABLES),
+        },
+    )
+
+
+@app.get("/tasks")
+def tasks_page(request: Request):
+    progress = progress_summary()
+    counts = Counter(task["topic"] for task in TASKS)
+    difficulties = Counter(task["difficulty"] for task in TASKS)
+    return templates.TemplateResponse(
+        "tasks.html",
+        {
+            "request": request,
+            "active": "tasks",
+            "tasks": TASKS,
+            "stats": progress,
+            "counts": counts,
+            "difficulties": difficulties,
+            "topic_labels": TOPIC_LABELS,
+            "difficulty_labels": DIFFICULTY_LABELS,
+        },
+    )
+
+
+@app.get("/tasks/{task_id}")
+def task_page(request: Request, task_id: str):
+    task = TASKS_BY_ID.get(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="task not found")
+    return templates.TemplateResponse(
+        "task.html",
+        {
+            "request": request,
+            "active": "tasks",
+            "task": task,
+            "solved": task_id in solved_ids(),
+            "topic_labels": TOPIC_LABELS,
+            "difficulty_labels": DIFFICULTY_LABELS,
+        },
+    )
+
+
+@app.get("/solutions")
+def solutions_page(request: Request):
+    groups = {
+        "pyspark": [task for task in TASKS if task["topic"] == "pyspark"],
+        "yarn": [task for task in TASKS if task["topic"] == "yarn"],
+    }
+    return templates.TemplateResponse(
+        "solutions.html",
+        {
+            "request": request,
+            "active": "solutions",
+            "groups": groups,
+            "topic_labels": TOPIC_LABELS,
+            "difficulty_labels": DIFFICULTY_LABELS,
+        },
+    )
+
+
+@app.get("/tables")
+def tables_page(request: Request):
+    return templates.TemplateResponse(
+        "tables.html",
+        {
+            "request": request,
+            "active": "tables",
+            "tables": TABLES,
+        },
+    )
+
+
+@app.get("/api/status")
+def api_status():
+    return JSONResponse({"services": statuses()})
+
+
+@app.get("/api/progress")
+def api_progress():
+    summary = progress_summary()
+    return JSONResponse(
+        {
+            "solved": summary["solved"],
+            "total": summary["total"],
+            "by_topic": summary["by_topic"],
+            "solved_ids": sorted(summary["solved_ids"]),
+        }
+    )
+
+
+@app.post("/api/tasks/{task_id}/solved")
+def api_set_solved(task_id: str, payload: SolvedPayload):
+    if task_id not in TASKS_BY_ID:
+        raise HTTPException(status_code=404, detail="task not found")
+    with db() as conn:
+        conn.execute(
+            """
+            INSERT INTO progress(task_id, solved, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT(task_id) DO UPDATE SET solved = excluded.solved, updated_at = excluded.updated_at
+            """,
+            (task_id, 1 if payload.solved else 0, datetime.now(tz=timezone.utc).isoformat()),
+        )
+    return {"task_id": task_id, "solved": payload.solved}
+
+
+@app.post("/api/progress/reset")
+def api_reset_progress():
+    with db() as conn:
+        conn.execute("DELETE FROM progress")
+    return {"status": "reset"}

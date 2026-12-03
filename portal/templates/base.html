@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Hadoop Lab{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark">HL</span>
+      <span class="brand-text">
+        <strong>Hadoop Lab</strong>
+        <small>HDFS · Spark · YARN · Airflow</small>
+      </span>
+    </a>
+    <nav class="nav">
+      <a href="/" class="{{ 'active' if active == 'index' else '' }}">Обзор</a>
+      <a href="/tasks" class="{{ 'active' if active == 'tasks' else '' }}">Задачник</a>
+      <a href="/solutions" class="{{ 'active' if active == 'solutions' else '' }}">Решебник</a>
+      <a href="/tables" class="{{ 'active' if active == 'tables' else '' }}">Таблицы</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <span>Hadoop 3.3.6 · Spark 3.3.4 · Airflow 2.6.3 · YARN 3.3.6</span>
+    <span>учебный стенд, данные и пароли — только для локальной практики</span>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ task.title }} — Hadoop Lab{% endblock %}
+{% block content %}
+<a class="back" href="/tasks">← ко всем задачам</a>
+
+<section class="task-head">
+  <div class="task-top">
+    <span class="badge topic-{{ task.topic }}">{{ topic_labels[task.topic] }}</span>
+    <span class="badge">{{ difficulty_labels[task.difficulty] }}</span>
+    <span class="badge {{ 'solved' if solved else '' }}" id="solved-badge" {{ 'hidden' if not solved }}>решено</span>
+  </div>
+  <h1>{{ task.title }}</h1>
+  <p class="lead">{{ task.summary }}</p>
+  <div class="table-chips">
+    {% for table in task.tables %}<a href="/tables#{{ table }}"><code>{{ table }}</code></a>{% endfor %}
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Условие</h2>
+  <div class="rich">{{ task.condition | safe }}</div>
+</section>
+
+<section class="panel hints">
+  <h2>Подсказки</h2>
+  {% for hint in task.hints %}
+  <details>
+    <summary>Подсказка {{ loop.index }}</summary>
+    <div class="rich">{{ hint | safe }}</div>
+  </details>
+  {% endfor %}
+</section>
+
+<section class="panel solution-panel">
+  <h2>Решение</h2>
+  <details>
+    <summary>Показать разбор</summary>
+    <div class="rich">{{ task.solution | safe }}</div>
+  </details>
+  <p class="hint">Сначала попробуйте сами: разбор открывается по клику.</p>
+</section>
+
+<div class="task-actions">
+  <button class="btn {{ 'btn-ghost' if solved else 'btn-primary' }}" id="solve-btn"
+          data-task-id="{{ task.id }}" data-solved="{{ 'true' if solved else 'false' }}">
+    {{ 'Снять отметку' if solved else 'Отметить решённой' }}
+  </button>
+  <a class="btn" href="/solutions">Весь решебник</a>
+</div>
+{% endblock %}

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Решебник — Hadoop Lab{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <span class="eyebrow">разборы</span>
+    <h1>Решебник</h1>
+    <p>Все решения в одном месте. В задачах они спрятаны под спойлер, здесь — сразу списком.</p>
+  </div>
+</section>
+
+<div class="notice">
+  Разборы — это один из возможных путей. Сравнивайте с планом запроса и метриками Spark UI,
+  а не только с текстом.
+</div>
+
+{% for topic, items in groups.items() %}
+<section class="section">
+  <div class="section-head">
+    <h2>{{ topic_labels[topic] }}</h2>
+    <span class="hint">{{ items|length }} задач</span>
+  </div>
+  <div class="solution-list">
+    {% for task in items %}
+    <details class="solution-item">
+      <summary>
+        <span class="badge topic-{{ topic }}">{{ topic_labels[topic] }}</span>
+        <span class="solution-title">{{ task.title }}</span>
+        <span class="badge">{{ difficulty_labels[task.difficulty] }}</span>
+      </summary>
+      <div class="rich">{{ task.solution | safe }}</div>
+      <a class="link" href="/tasks/{{ task.id }}">Открыть задачу →</a>
+    </details>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

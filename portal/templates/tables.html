@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Таблицы — Hadoop Lab{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <span class="eyebrow">данные</span>
+    <h1>Таблицы</h1>
+    <p>Parquet в HDFS. Регистрируются как temp view в ноутбуке или Spark-сессии.</p>
+  </div>
+</section>
+
+<div class="panel">
+  <h2>Быстрый старт</h2>
+  <pre><code class="language-python">for name in ["users", "products", "orders", "events", "events_small", "yarn_apps", "yarn_containers"]:
+    spark.read.parquet(f"hdfs://namenode:9000/data/tasks/{name}") \
+         .createOrReplaceTempView(name)
+
+spark.sql("select dt, count(*) from orders group by dt").show()</code></pre>
+</div>
+
+<div class="table-grid">
+  {% for table in tables %}
+  <article class="table-card" id="{{ table.name }}">
+    <div class="table-head">
+      <h2>{{ table.name }}</h2>
+      <span class="badge">{{ table.rows }}</span>
+    </div>
+    <p>{{ table.purpose }}</p>
+    <code class="path">{{ table.path }}</code>
+    <div class="schema-wrap">
+      <table class="schema">
+        <thead><tr><th>колонка</th><th>тип</th><th>смысл</th></tr></thead>
+        <tbody>
+          {% for name, type, comment in table.columns %}
+          <tr><td><code>{{ name }}</code></td><td>{{ type }}</td><td>{{ comment }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}

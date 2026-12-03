@@ -1,0 +1,10 @@
+logs/
+plugins/
+data/out/
+data/artifacts/
+notebooks/.ipynb_checkpoints/
+__pycache__/
+*.pyc
+*.log
+.idea/
+.vscode/

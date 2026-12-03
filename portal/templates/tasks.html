@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Задачник — Hadoop Lab{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <span class="eyebrow">практика</span>
+    <h1>Задачник</h1>
+    <p>12 задач по оптимизации PySpark и 8 по диагностике YARN. У каждой — подсказки и разбор.</p>
+  </div>
+  <div class="progress-box">
+    <b>{{ stats.solved }} / {{ stats.total }}</b>
+    <span>решено</span>
+    <div class="progress-line"><i style="width: {{ (stats.solved / stats.total * 100) if stats.total else 0 }}%"></i></div>
+  </div>
+</section>
+
+<div class="filters">
+  <div class="filter-group" data-filter-group="topic">
+    <button class="chip active" data-filter="topic" data-value="all">Все <span>{{ tasks|length }}</span></button>
+    <button class="chip" data-filter="topic" data-value="pyspark">PySpark <span>{{ counts['pyspark'] }}</span></button>
+    <button class="chip" data-filter="topic" data-value="yarn">YARN <span>{{ counts['yarn'] }}</span></button>
+  </div>
+  <div class="filter-group" data-filter-group="difficulty">
+    <button class="chip active" data-filter="difficulty" data-value="all">Любая сложность</button>
+    <button class="chip" data-filter="difficulty" data-value="basic">базовая <span>{{ difficulties['basic'] }}</span></button>
+    <button class="chip" data-filter="difficulty" data-value="medium">средняя <span>{{ difficulties['medium'] }}</span></button>
+    <button class="chip" data-filter="difficulty" data-value="hard">сложная <span>{{ difficulties['hard'] }}</span></button>
+  </div>
+  <div class="filter-group" data-filter-group="status">
+    <button class="chip active" data-filter="status" data-value="all">Все статусы</button>
+    <button class="chip" data-filter="status" data-value="unsolved">не решено</button>
+    <button class="chip" data-filter="status" data-value="solved">решено</button>
+  </div>
+</div>
+
+<div class="task-grid" id="task-grid">
+  {% for task in tasks %}
+  {% set is_solved = task.id in stats.solved_ids %}
+  <article class="task-card" data-topic="{{ task.topic }}" data-difficulty="{{ task.difficulty }}" data-solved="{{ '1' if is_solved else '0' }}">
+    <div class="task-top">
+      <span class="badge topic-{{ task.topic }}">{{ topic_labels[task.topic] }}</span>
+      <span class="badge">{{ difficulty_labels[task.difficulty] }}</span>
+      {% if is_solved %}<span class="badge solved">решено</span>{% endif %}
+    </div>
+    <h3><a href="/tasks/{{ task.id }}">{{ task.title }}</a></h3>
+    <p>{{ task.summary }}</p>
+    <div class="task-meta">
+      <span class="table-chips">
+        {% for table in task.tables %}<code>{{ table }}</code>{% endfor %}
+      </span>
+      <a class="link" href="/tasks/{{ task.id }}">Открыть →</a>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+<p class="empty" id="task-empty" hidden>Под выбранные фильтры задач нет.</p>
+{% endblock %}

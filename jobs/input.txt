@@ -1,0 +1,6 @@
+Hadoop stores data in HDFS and Spark processes it.
+Spark reads text from HDFS, counts words, and writes the result back to HDFS.
+Airflow schedules the Spark job and checks that the output exists.
+HDFS is the storage layer; Spark is the compute layer; Airflow is the orchestrator.
+A reproducible lab keeps versions pinned: Spark 3.3.4, Airflow 2.6.3, Python 3.9, Java 11.
+Big data engineering is mostly about boring reliable pipelines.

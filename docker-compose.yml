@@ -1,0 +1,361 @@
+# Учебный стенд Hadoop (HDFS) + Spark + Airflow.
+# Версии закреплены; ничего с тегом latest не используется.
+name: hadoop-lab
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: docker/airflow/Dockerfile
+    args:
+      PIP_INDEX_URL: "${PIP_INDEX_URL:-https://pypi.org/simple}"
+  image: hadoop-lab/airflow:2.6.3-py3.9-spark3.3.4
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__PARALLELISM: "${AIRFLOW_PARALLELISM:-8}"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: Europe/Moscow
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: "postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
+    # Провайдер 4.1.1 собирает master как f"{host}:{port}", поэтому scheme — в host.
+    AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
+    # YARN: host без порта, чтобы hook передал ровно --master yarn.
+    AIRFLOW_CONN_SPARK_YARN: '{"conn_type": "spark", "host": "yarn"}'
+    AIRFLOW_ADMIN_USER: "${AIRFLOW_ADMIN_USER:-admin}"
+    AIRFLOW_ADMIN_PASSWORD: "${AIRFLOW_ADMIN_PASSWORD:-admin}"
+    HADOOP_CONF_DIR: /opt/hadoop-conf
+    YARN_CONF_DIR: /opt/hadoop-conf
+    SPARK_HOME: /opt/spark
+    JAVA_HOME: /opt/java-11
+    PYSPARK_PYTHON: python3
+    PYSPARK_DRIVER_PYTHON: python3
+    # Без /root/bin: контейнер работает под uid 50000, и exec не должен
+    # натыкаться на недоступный /root/bin/pip.
+    PATH: /opt/java-11/bin:/opt/spark/bin:/opt/spark/sbin:/home/airflow/.local/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./logs:/opt/airflow/logs
+    - ./plugins:/opt/airflow/plugins
+    - ./jobs:/opt/jobs:ro
+    - ./data:/opt/data
+    - ./hadoop/conf:/opt/hadoop-conf:ro
+
+services:
+  postgres:
+    image: postgres:13
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+      POSTGRES_DB: "${POSTGRES_DB}"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    user: "0:0"
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        set -euo pipefail
+        mkdir -p /opt/airflow/logs /opt/airflow/plugins
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/logs /opt/airflow/plugins
+        gosu airflow airflow db init
+        gosu airflow airflow users create \
+          --username "${AIRFLOW_ADMIN_USER:-admin}" \
+          --password "${AIRFLOW_ADMIN_PASSWORD:-admin}" \
+          --firstname Admin --lastname User \
+          --role Admin --email admin@example.com \
+          || echo "[airflow-init] admin user already exists"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+      airflow-webserver:
+        condition: service_healthy
+    restart: unless-stopped
+
+  spark-master:
+    build:
+      context: .
+      dockerfile: docker/spark/Dockerfile
+      args:
+        SPARK_MIRROR: "${SPARK_MIRROR:-https://archive.apache.org/dist/spark}"
+    image: hadoop-lab/spark:3.3.4-py3.9
+    hostname: spark-master
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
+    environment:
+      SPARK_DAEMON_MEMORY: 512m
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+      PYSPARK_PYTHON: python3
+    volumes:
+      - ./hadoop/conf:/opt/hadoop-conf:ro
+      - ./jobs:/opt/jobs:ro
+      - ./data:/opt/data:ro
+    ports:
+      - "8081:8080"
+      - "7077:7077"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  spark-worker:
+    build:
+      context: .
+      dockerfile: docker/spark/Dockerfile
+      args:
+        SPARK_MIRROR: "${SPARK_MIRROR:-https://archive.apache.org/dist/spark}"
+    image: hadoop-lab/spark:3.3.4-py3.9
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --webui-port
+      - "8081"
+    environment:
+      SPARK_WORKER_CORES: "${SPARK_WORKER_CORES:-2}"
+      SPARK_WORKER_MEMORY: "${SPARK_WORKER_MEMORY:-2g}"
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+      PYSPARK_PYTHON: python3
+    volumes:
+      - ./hadoop/conf:/opt/hadoop-conf:ro
+      - ./jobs:/opt/jobs:ro
+      - ./data:/opt/data:ro
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  jupyter:
+    build:
+      context: .
+      dockerfile: docker/jupyter/Dockerfile
+      args:
+        PIP_INDEX_URL: "${PIP_INDEX_URL:-https://pypi.org/simple}"
+    image: hadoop-lab/jupyter:3.3.4-py3.9
+    hostname: jupyter
+    environment:
+      SPARK_HOME: /opt/spark
+      JAVA_HOME: /opt/java-home
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+      PYSPARK_PYTHON: python3
+      PYSPARK_DRIVER_PYTHON: python3
+      JUPYTER_TOKEN: "${JUPYTER_TOKEN:-lab}"
+    volumes:
+      - ./notebooks:/opt/notebooks
+      - ./jobs:/opt/jobs:ro
+      - ./data:/opt/data
+      - ./hadoop/conf:/opt/hadoop-conf:ro
+    ports:
+      - "8889:8888"
+      - "4040:4040"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8888/api"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    depends_on:
+      spark-master:
+        condition: service_healthy
+      namenode:
+        condition: service_healthy
+    restart: unless-stopped
+
+  namenode:
+    image: apache/hadoop:3.3.6
+    hostname: namenode
+    user: "0:0"
+    # Обходим /opt/starter.sh образа: он перезаписывает конфиги через envtoconf.py
+    # и делает sudo chmod /data. Наши XML уже лежат в /opt/hadoop-conf.
+    entrypoint: ["/usr/local/bin/dumb-init", "--"]
+    command: ["/bin/bash", "/opt/lab/namenode-entrypoint.sh"]
+    environment:
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+    volumes:
+      - ./hadoop/conf:/opt/hadoop-conf:ro
+      - ./hadoop/namenode-entrypoint.sh:/opt/lab/namenode-entrypoint.sh:ro
+      - namenode-data:/hadoop/dfs/name
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "hdfs dfsadmin -safemode get 2>/dev/null | grep -q 'Safe mode is OFF'"
+      interval: 5s
+      timeout: 10s
+      retries: 24
+      start_period: 60s
+    restart: unless-stopped
+
+  datanode:
+    image: apache/hadoop:3.3.6
+    hostname: datanode
+    user: "0:0"
+    entrypoint: ["/usr/local/bin/dumb-init", "--"]
+    command: ["hdfs", "datanode"]
+    environment:
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+    volumes:
+      - ./hadoop/conf:/opt/hadoop-conf:ro
+      - datanode-data:/hadoop/dfs/data
+    depends_on:
+      namenode:
+        condition: service_started
+    restart: unless-stopped
+
+  hdfs-init:
+    image: apache/hadoop:3.3.6
+    user: "0:0"
+    entrypoint: ["/usr/local/bin/dumb-init", "--"]
+    command:
+      - /bin/bash
+      - -c
+      - |
+        until hdfs dfsadmin -safemode get 2>/dev/null | grep -q 'Safe mode is OFF'; do sleep 2; done
+        hdfs dfs -mkdir -p /data /tmp/spark-staging
+        hdfs dfs -chmod 777 /data /tmp/spark-staging
+        hdfs dfs -ls -d /data /tmp/spark-staging
+    environment:
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+    volumes:
+      - ./hadoop/conf:/opt/hadoop-conf:ro
+    depends_on:
+      namenode:
+        condition: service_healthy
+    restart: "no"
+
+  resourcemanager:
+    build:
+      context: .
+      dockerfile: docker/yarn/Dockerfile
+    image: hadoop-lab/yarn:3.3.6-py3.9
+    hostname: resourcemanager
+    user: "0:0"
+    entrypoint: ["/usr/bin/tini", "--"]
+    command: ["yarn", "resourcemanager"]
+    environment:
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+      YARN_CONF_DIR: /opt/hadoop-conf
+      JAVA_HOME: /opt/java-home
+    volumes:
+      - ./hadoop/conf:/opt/hadoop-conf:ro
+    ports:
+      - "8088:8088"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://resourcemanager:8088/ws/v1/cluster/info"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    depends_on:
+      namenode:
+        condition: service_healthy
+    restart: unless-stopped
+
+  nodemanager:
+    image: hadoop-lab/yarn:3.3.6-py3.9
+    hostname: nodemanager
+    user: "0:0"
+    entrypoint: ["/usr/bin/tini", "--"]
+    command: ["yarn", "nodemanager"]
+    environment:
+      HADOOP_CONF_DIR: /opt/hadoop-conf
+      YARN_CONF_DIR: /opt/hadoop-conf
+      JAVA_HOME: /opt/java-home
+    volumes:
+      - ./hadoop/conf:/opt/hadoop-conf:ro
+      - yarn-local:/hadoop/yarn/local
+      - yarn-logs:/hadoop/yarn/log
+    depends_on:
+      resourcemanager:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://nodemanager:8042/node"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  portal:
+    build:
+      context: .
+      dockerfile: docker/portal/Dockerfile
+      args:
+        PIP_INDEX_URL: "${PIP_INDEX_URL:-https://pypi.org/simple}"
+    image: hadoop-lab/portal:1.0
+    hostname: portal
+    environment:
+      PORTAL_DB: /data/portal.db
+      AIRFLOW_HEALTH_URL: http://airflow-webserver:8080/health
+      YARN_HEALTH_URL: http://resourcemanager:8088/ws/v1/cluster/info
+      YARN_METRICS_URL: http://resourcemanager:8088/ws/v1/cluster/metrics
+      JUPYTER_HEALTH_URL: http://jupyter:8888/api
+      SPARK_HEALTH_URL: http://spark-master:8080/json/
+      HDFS_HEALTH_URL: "http://namenode:9870/jmx?qry=Hadoop:service=NameNode,name=NameNodeStatus"
+    volumes:
+      - portal-data:/data
+    ports:
+      - "8090:8000"
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  namenode-data:
+  datanode-data:
+  yarn-local:
+  yarn-logs:
+  portal-data:

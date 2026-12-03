@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Hadoop Lab — обзор{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="hero-copy">
+    <span class="eyebrow">учебный стенд</span>
+    <h1>Один вход во все продукты<br>и задачник по PySpark/YARN</h1>
+    <p>
+      HDFS хранит данные, Spark считает, YARN выдаёт ресурсы, Airflow оркестрирует.
+      Переходите в любой продукт и возвращайтесь к задачам с подсказками и разбором.
+    </p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="/tasks">К задачам →</a>
+      <a class="btn" href="/tables">Посмотреть таблицы</a>
+    </div>
+  </div>
+  <div class="hero-stats">
+    <div class="stat">
+      <b>{{ stats.solved }}<span>/{{ stats.total }}</span></b>
+      <small>задач решено</small>
+    </div>
+    <div class="stat">
+      <b>{{ stats.by_topic.pyspark.solved }}<span>/{{ stats.by_topic.pyspark.total }}</span></b>
+      <small>PySpark</small>
+    </div>
+    <div class="stat">
+      <b>{{ stats.by_topic.yarn.solved }}<span>/{{ stats.by_topic.yarn.total }}</span></b>
+      <small>YARN</small>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Продукты стенда</h2>
+    <span class="hint">статус обновляется каждые 15 секунд</span>
+  </div>
+  <div class="product-grid">
+    {% for p in products %}
+    <a class="product-card accent-{{ p.accent }}" href="{{ p.url }}" target="_blank" rel="noreferrer">
+      <div class="product-head">
+        <span class="product-icon">{{ p.icon }}</span>
+        <span class="dot checking" data-status-for="{{ p.id }}" title="проверка"></span>
+      </div>
+      <h3>{{ p.name }}</h3>
+      <span class="role">{{ p.role }}</span>
+      <p>{{ p.description }}</p>
+      <div class="product-foot">
+        <span class="status-detail" data-detail-for="{{ p.id }}">проверка…</span>
+        <span class="open">Открыть →</span>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="section">
+  <div class="quick-grid">
+    <a class="quick-card" href="/tasks">
+      <span class="quick-kicker">12 + 8</span>
+      <h3>Задачник</h3>
+      <p>Оптимизация PySpark и диагностика YARN: условия, подсказки, отметки о решении.</p>
+    </a>
+    <a class="quick-card" href="/solutions">
+      <span class="quick-kicker">решебник</span>
+      <h3>Разборы</h3>
+      <p>Готовые решения с кодом, командами и объяснением, почему это работает.</p>
+    </a>
+    <a class="quick-card" href="/tables">
+      <span class="quick-kicker">{{ tables_count }} таблиц</span>
+      <h3>Данные</h3>
+      <p>Parquet в HDFS: users, products, orders, events, events_small, yarn_apps, yarn_containers.</p>
+    </a>
+  </div>
+</section>
+{% endblock %}

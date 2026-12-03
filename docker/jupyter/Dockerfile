@@ -1,0 +1,32 @@
+FROM hadoop-lab/spark:3.3.4-py3.9
+
+ARG JUPYTERLAB_VERSION=3.6.8
+ARG NBCONVERT_VERSION=7.6.0
+# fastjsonschema >= 2.22 использует синтаксис Python 3.10 (dict | bool)
+# и не импортируется на 3.9, поэтому версия закреплена.
+ARG FASTJSONSCHEMA_VERSION=2.19.1
+ARG PIP_INDEX_URL=https://pypi.org/simple
+
+USER root
+
+# JupyterLab ставится поверх готового Spark-клиента: Java 11, Spark 3.3.4
+# и pyspark 3.3.4 уже есть в базовом образе.
+RUN set -eux; \
+    ok=0; \
+    for attempt in $(seq 1 10); do \
+      echo "[pip] jupyter attempt ${attempt}"; \
+      if pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" \
+           --retries 5 --timeout 60 \
+           "jupyterlab==${JUPYTERLAB_VERSION}" \
+           "nbconvert==${NBCONVERT_VERSION}" \
+           "fastjsonschema==${FASTJSONSCHEMA_VERSION}"; then ok=1; break; fi; \
+      sleep 15; \
+    done; \
+    [ "$ok" = "1" ]; \
+    jupyter lab --version
+
+WORKDIR /opt/notebooks
+EXPOSE 8888 4040
+
+CMD ["jupyter", "lab", "--ip=0.0.0.0", "--port=8888", "--no-browser", \
+     "--allow-root", "--notebook-dir=/opt/notebooks"]
