@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import Counter
 from datetime import datetime, timezone
@@ -23,6 +24,18 @@ from content import PRODUCTS, TABLES, TASKS
 APP_DIR = Path(__file__).resolve().parent
 DB_PATH = os.getenv("PORTAL_DB", "/data/portal.db")
 
+HDFS_WEB = os.getenv("HDFS_WEB", "http://namenode:9870/webhdfs/v1")
+HDFS_USER = os.getenv("HDFS_WEB_USER", "root")
+PROTECTED_TABLES = (
+    "users",
+    "products",
+    "orders",
+    "events",
+    "events_small",
+    "yarn_apps",
+    "yarn_containers",
+)
+
 app = FastAPI(title="Hadoop Lab Portal", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
 templates = Jinja2Templates(directory=str(APP_DIR / "templates"))
@@ -37,6 +50,10 @@ STATUS_TTL = 5.0
 
 class SolvedPayload(BaseModel):
     solved: bool
+
+
+class HdfsResetPayload(BaseModel):
+    confirm: str
 
 
 def db() -> sqlite3.Connection:
@@ -167,6 +184,25 @@ def on_startup() -> None:
     init_db()
 
 
+def _hdfs_request(method: str, path: str, params: dict[str, str] | None = None) -> Any:
+    query = {"user.name": HDFS_USER}
+    query.update(params or {})
+    url = f"{HDFS_WEB}{path}?{urllib.parse.urlencode(query)}"
+    request = urllib.request.Request(url, method=method)
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.loads(response.read(200_000).decode("utf-8"))
+
+
+def _hdfs_list(path: str) -> list[dict[str, Any]]:
+    payload = _hdfs_request("GET", path, {"op": "LISTSTATUS"})
+    return payload.get("FileStatuses", {}).get("FileStatus", [])
+
+
+def _hdfs_delete(path: str) -> bool:
+    payload = _hdfs_request("DELETE", path, {"op": "DELETE", "recursive": "true"})
+    return bool(payload.get("boolean"))
+
+
 @app.get("/")
 def index(request: Request):
     progress = progress_summary()
@@ -246,6 +282,7 @@ def tables_page(request: Request):
             "request": request,
             "active": "tables",
             "tables": TABLES,
+            "protected_tables": PROTECTED_TABLES,
         },
     )
 
@@ -288,3 +325,56 @@ def api_reset_progress():
     with db() as conn:
         conn.execute("DELETE FROM progress")
     return {"status": "reset"}
+
+
+@app.post("/api/hdfs/reset")
+def api_hdfs_reset(payload: HdfsResetPayload):
+    if payload.confirm != "RESET":
+        raise HTTPException(status_code=400, detail="confirmation must be RESET")
+
+    try:
+        root_items = _hdfs_list("/data")
+        task_items = _hdfs_list("/data/tasks")
+    except Exception as exc:  # noqa: BLE001 - WebHDFS errors go to the UI as-is
+        raise HTTPException(status_code=502, detail=f"WebHDFS: {exc}") from exc
+
+    existing_tables = {
+        item.get("pathSuffix", "")
+        for item in task_items
+        if item.get("type") == "DIRECTORY"
+    }
+    missing = sorted(set(PROTECTED_TABLES) - existing_tables)
+    if missing:
+        raise HTTPException(
+            status_code=409,
+            detail="protected tables are missing, reset aborted: " + ", ".join(missing),
+        )
+
+    deleted: list[str] = []
+    kept: list[str] = []
+    errors: list[str] = []
+
+    for item in root_items:
+        name = item.get("pathSuffix", "")
+        if not name or name == "tasks":
+            continue
+        path = f"/data/{name}"
+        try:
+            if _hdfs_delete(path):
+                deleted.append(path)
+        except Exception as exc:  # noqa: BLE001 - keep going, report per-path
+            errors.append(f"{path}: {exc}")
+
+    for item in task_items:
+        name = item.get("pathSuffix", "")
+        if name in PROTECTED_TABLES:
+            kept.append(f"/data/tasks/{name}")
+            continue
+        path = f"/data/tasks/{name}"
+        try:
+            if _hdfs_delete(path):
+                deleted.append(path)
+        except Exception as exc:  # noqa: BLE001 - keep going, report per-path
+            errors.append(f"{path}: {exc}")
+
+    return {"deleted": deleted, "kept": kept, "errors": errors}

@@ -16,7 +16,7 @@ DAG `spark_hdfs_demo` кладёт файл в HDFS через WebHDFS, запу
    (Airflow UI)  │            │                  │                                      │
                  │            └──── spark-submit ─┼──► spark-master:7077 (UI :8080→8081)  │
                  │                               │            │                          │
-  localhost:8889 │  jupyter (edge node) ─────────┘        spark-worker (2g / 2 cores)     │
+  localhost:8889 │  jupyter (edge node) ─────────┘        spark-worker (4g / 4 cores)     │
  (JupyterLab)    │        │                                                              │
                  │        ├── spark://spark-master:7077   (standalone)                    │
                  │        └── yarn ── resourcemanager :8088 / nodemanager 4GB, 4 vCPU      │
@@ -85,7 +85,7 @@ swap=4GB
 │   └── portal/Dockerfile         # FastAPI + SQLite
 ├── portal/
 │   ├── app.py                    # страницы, API статусов и прогресса
-│   ├── content.py                # 20 задач, 7 таблиц, продукты
+│   ├── content.py                # 22 задачи, 7 таблиц, продукты
 │   ├── requirements.txt
 │   ├── templates/
 │   └── static/
@@ -212,7 +212,7 @@ DAG также запускается из UI: `spark_hdfs_demo` → Trigger DAG
   `dfs.namenode.rpc-address` не переопределяется: иначе DataNode пытается идти на `0.0.0.0`.
 - **Spark standalone.** Master публикует `spark://spark-master:7077` (флаг `--host`,
   иначе воркеры/драйвер получили бы недоступное имя контейнера). Worker —
-  `SPARK_WORKER_MEMORY=2g`, `SPARK_WORKER_CORES=2`.
+  `SPARK_WORKER_MEMORY=4g`, `SPARK_WORKER_CORES=4`.
 - **YARN.** `resourcemanager` (UI `:8088`, RPC `:8032`) и `nodemanager`
   (4096 МБ / 4 vCPU, очередь `default`). Образ `hadoop-lab/yarn:3.3.6-py3.9` —
   дистрибутив Hadoop 3.3.6 поверх Python 3.9/Java 11: в оригинальном образе Hadoop
@@ -252,6 +252,8 @@ JupyterLab и Spark-драйвер живут в нём (client mode), испо�
 - HDFS: `hdfs://namenode:9000`, конфиг — из `HADOOP_CONF_DIR`;
 - файлы: `./notebooks` → `/opt/notebooks`, `./jobs` (ro), `./data`, `./hadoop/conf`;
 - Spark UI драйвера — <http://localhost:4040>;
+- в ноутбуке доступен `hdfs` (обёртка над `FsShell` из jar-ов Spark):
+  `!hdfs dfs -ls /`, `!hdfs dfs -ls /data/tasks`.
 - запуск только Jupyter: `docker compose up -d jupyter` (Spark-образ должен быть собран).
 
 Стенд целиком, включая Jupyter, поднимают и гасят те же ярлыки с рабочего стола:
@@ -278,10 +280,13 @@ docker compose exec namenode hdfs dfs -ls /data/out_yarn_jupyter
 
 - **Обзор** — карточки Airflow, YARN, Jupyter, Spark и HDFS со статусами (портал
   опрашивает их изнутри docker-сети каждые 15 секунд) и ссылками;
-- **Задачник** — 12 задач по оптимизации PySpark и 8 по диагностике YARN, фильтры
+- **Задачник** — 14 задач по оптимизации PySpark и 8 по диагностике YARN, фильтры
   по теме/сложности/статусу, у каждой 2–3 подсказки;
 - **Решебник** — все разборы с кодом и командами;
-- **Таблицы** — схемы, пути Parquet и быстрый старт.
+- **Таблицы** — схемы, пути Parquet и быстрый старт;
+- **Сброс HDFS** — кнопка на странице «Таблицы»: удаляет пользовательские каталоги в
+  `/data` и `/data/tasks`, но никогда не трогает 7 исходных таблиц. Если хотя бы одной
+  таблицы нет, сброс отменяется (409); подтверждение — ввод `RESET`.
 
 Прогресс хранится в SQLite в volume `portal-data` (`/data/portal.db`): отметка
 «решено» на странице задачи, сброс — `curl -X POST http://localhost:8090/api/progress/reset`.
@@ -291,11 +296,11 @@ docker compose exec namenode hdfs dfs -ls /data/out_yarn_jupyter
 
 | Таблица | Строк | Зачем |
 |---|---|---|
-| `users` | 5 000 | маленький справочник для broadcast |
-| `products` | 500 | категории и цены |
-| `orders` | 90 000, 3 партиции `dt` | join, pruning, агрегации |
-| `events` | 200 000, 3 партиции `dt` | перекос: `user_id=1` — 60% строк |
-| `events_small` | 200 000, 200 файлов | задача про small files |
+| `users` | 1 000 000 | маленький справочник для broadcast |
+| `products` | 20 000 | категории и цены |
+| `orders` | 10 000 000, 3 партиции `dt` | join, pruning, агрегации |
+| `events` | 20 000 000, 3 партиции `dt` | перекос: `user_id=1` — 60% строк |
+| `events_small` | 20 000 000, 200 файлов | задача про small files |
 | `yarn_apps` | 40 | ACCEPTED/FAILED/SUCCEEDED и diagnostics |
 | `yarn_containers` | 200 | exit code 137/143, память, узел |
 

@@ -25,6 +25,17 @@ RUN set -eux; \
     [ "$ok" = "1" ]; \
     jupyter lab --version
 
+# В Spark-образе нет hadoop-скриптов, но FsShell есть в jar-ах Spark.
+# Даём привычный `hdfs dfs ...` для ноутбуков (HADOOP_CONF_DIR уже в окружении).
+RUN printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'set -euo pipefail' \
+    'if [ "${1:-}" = "dfs" ]; then shift; fi' \
+    'exec "${JAVA_HOME:-/opt/java-home}/bin/java" -cp "${HADOOP_CONF_DIR:-/opt/hadoop-conf}:${SPARK_HOME:-/opt/spark}/jars/*" org.apache.hadoop.fs.FsShell "$@"' \
+    > /usr/local/bin/hdfs \
+ && chmod +x /usr/local/bin/hdfs \
+ && bash -n /usr/local/bin/hdfs
+
 WORKDIR /opt/notebooks
 EXPOSE 8888 4040
 

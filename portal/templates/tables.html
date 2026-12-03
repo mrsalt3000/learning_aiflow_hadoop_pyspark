@@ -40,4 +40,19 @@ spark.sql("select dt, count(*) from orders group by dt").show()</code></pre>
   </article>
   {% endfor %}
 </div>
+
+<section class="panel danger-zone" id="hdfs-reset-zone">
+  <div class="danger-head">
+    <h2>Сброс HDFS</h2>
+    <span class="badge">опасно</span>
+  </div>
+  <p>Удалит пользовательские каталоги в <code>/data</code> и <code>/data/tasks</code>: результаты задач, ноутбуков, compaction и ORC/Parquet-экспериментов.</p>
+  <p class="hint">
+    Защищены от удаления:
+    {% for name in protected_tables %}<code>/data/tasks/{{ name }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.
+    Если хотя бы одной таблицы нет, сброс отменяется.
+  </p>
+  <button class="btn btn-danger" id="hdfs-reset" type="button">Сбросить HDFS</button>
+  <span class="hint" id="hdfs-reset-status"></span>
+</section>
 {% endblock %}
