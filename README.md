@@ -134,7 +134,10 @@ docker compose ps
 
 Первый запуск: скачиваются образы (около 11 ГБ), форматируется HDFS,
 инициализируется metadata DB Airflow, создаётся пользователь `admin/admin`.
-`airflow-init` и `airflow-seed` завершаются с кодом 0 — это нормально.
+Сервис `lab-data-init` проверяет `_SUCCESS` у семи таблиц и на чистом HDFS
+генерирует `users`, `products`, `orders` (30 млн), `events` (60 млн) и остальные;
+портал стартует после этого. На повторном `up` таблицы уже есть — шаг пропускается.
+`airflow-init`, `lab-data-init` и `airflow-seed` завершаются с кодом 0 — это нормально.
 
 В нестабильной сети Docker Hub может ответить `TLS handshake timeout`; повторите
 `docker compose pull` — слои уже скачанные, докачка идёт с места обрыва. Desktop-ярлык

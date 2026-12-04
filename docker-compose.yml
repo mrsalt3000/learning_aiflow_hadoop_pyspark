@@ -104,6 +104,40 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  lab-data-init:
+    <<: *airflow-common
+    hostname: lab-data-init
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        set -euo pipefail
+        missing=0
+        for name in users products orders events events_small yarn_apps yarn_containers; do
+          if ! curl -fsS "http://namenode:9870/webhdfs/v1/data/tasks/$${name}/_SUCCESS?op=GETFILESTATUS" >/dev/null; then
+            missing=1
+          fi
+        done
+        if [ "$${missing}" -eq 0 ]; then
+          echo "[lab-data-init] all 7 tables already present"
+          exit 0
+        fi
+        echo "[lab-data-init] tables missing, generating 30M orders / 60M events"
+        spark-submit --master spark://spark-master:7077 \
+          --conf spark.driver.host=lab-data-init \
+          --conf spark.driver.bindAddress=0.0.0.0 \
+          /opt/jobs/create_lab_tables.py
+    depends_on:
+      namenode:
+        condition: service_healthy
+      hdfs-init:
+        condition: service_completed_successfully
+      spark-master:
+        condition: service_healthy
+      spark-worker:
+        condition: service_healthy
+    restart: "no"
+
   airflow-seed:
     <<: *airflow-common
     entrypoint: /bin/bash
@@ -340,6 +374,9 @@ services:
       - portal-data:/data
     ports:
       - "8090:8000"
+    depends_on:
+      lab-data-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
 volumes:
