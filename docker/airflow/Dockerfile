@@ -1,7 +1,7 @@
 # Java 11 и Spark 3.3.4 берутся из уже собранного образа стенда.
 # Причина: репозитории Debian bullseye EOL в этой сети недоступны, а в Spark-образе
 # лежит тот же spark-3.3.4-bin-hadoop3.tgz (sha512 проверен при его сборке)
-# и openjdk-11-jre-headless. Сначала: docker compose build spark-master spark-worker
+# и openjdk-11-jre-headless. Сначала соберите Spark-образ.
 ARG JAVA_SOURCE_IMAGE=hadoop-lab/spark:3.3.4-py3.9
 FROM ${JAVA_SOURCE_IMAGE} AS sparkdist
 

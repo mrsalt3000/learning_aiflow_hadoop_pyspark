@@ -1,0 +1,54 @@
+# Локальная сборка образов для maintainers.
+# Обычный запуск: docker compose up -d (образы тянутся из Docker Hub).
+# Сборка: docker compose -f docker-compose.yml -f docker-compose.build.yml build
+services:
+  airflow-webserver:
+    build:
+      context: .
+      dockerfile: docker/airflow/Dockerfile
+      args:
+        PIP_INDEX_URL: "${PIP_INDEX_URL:-https://pypi.org/simple}"
+        JAVA_SOURCE_IMAGE: "${DOCKERHUB_USER:-mrsalt3000}/hadoop-lab-spark:3.3.4-py3.9"
+
+  spark-master:
+    build:
+      context: .
+      dockerfile: docker/spark/Dockerfile
+      args:
+        SPARK_MIRROR: "${SPARK_MIRROR:-https://archive.apache.org/dist/spark}"
+
+  spark-worker:
+    build:
+      context: .
+      dockerfile: docker/spark/Dockerfile
+      args:
+        SPARK_MIRROR: "${SPARK_MIRROR:-https://archive.apache.org/dist/spark}"
+
+  jupyter:
+    build:
+      context: .
+      dockerfile: docker/jupyter/Dockerfile
+      args:
+        PIP_INDEX_URL: "${PIP_INDEX_URL:-https://pypi.org/simple}"
+        SPARK_BASE_IMAGE: "${DOCKERHUB_USER:-mrsalt3000}/hadoop-lab-spark:3.3.4-py3.9"
+
+  resourcemanager:
+    build:
+      context: .
+      dockerfile: docker/yarn/Dockerfile
+      args:
+        SPARK_BASE_IMAGE: "${DOCKERHUB_USER:-mrsalt3000}/hadoop-lab-spark:3.3.4-py3.9"
+
+  nodemanager:
+    build:
+      context: .
+      dockerfile: docker/yarn/Dockerfile
+      args:
+        SPARK_BASE_IMAGE: "${DOCKERHUB_USER:-mrsalt3000}/hadoop-lab-spark:3.3.4-py3.9"
+
+  portal:
+    build:
+      context: .
+      dockerfile: docker/portal/Dockerfile
+      args:
+        PIP_INDEX_URL: "${PIP_INDEX_URL:-https://pypi.org/simple}"

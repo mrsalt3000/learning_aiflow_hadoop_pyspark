@@ -36,20 +36,22 @@ YARN (`resourcemanager:8032`, UI `:8088`) — DAG и ноутбуки показ
 | Компонент | Версия | Где |
 |---|---|---|
 | Hadoop / HDFS | 3.3.6 | `apache/hadoop:3.3.6` |
-| YARN | 3.3.6 | `hadoop-lab/yarn:3.3.6-py3.9` |
+| YARN | 3.3.6 | `mrsalt3000/hadoop-lab-yarn:3.3.6-py3.9` |
 | Spark | 3.3.4 (prebuilt for Hadoop 3) | `/opt/spark` в обоих образах |
 | PySpark | 3.3.4 | `import pyspark` в Airflow/Jupyter |
 | Python | 3.9.23 (Spark/Jupyter), 3.9.17 (Airflow) | оба 3.9.x |
 | Java | OpenJDK 11.0.32.1 (Debian, headless) | Spark, Airflow, Jupyter |
-| Airflow | 2.6.3 | `apache/airflow:2.6.3-python3.9` |
+| Airflow | 2.6.3 | `mrsalt3000/hadoop-lab-airflow:2.6.3-py3.9-spark3.3.4` |
 | providers-apache-spark | 4.1.1 | constraints Airflow 2.6.3 |
-| JupyterLab | 3.6.8 | `hadoop-lab/jupyter:3.3.4-py3.9` |
-| Портал | FastAPI 0.103.2 + SQLite | `hadoop-lab/portal:1.0` |
+| JupyterLab | 3.6.8 | `mrsalt3000/hadoop-lab-jupyter:3.3.4-py3.9` |
+| Портал | FastAPI 0.103.2 + SQLite | `mrsalt3000/hadoop-lab-portal:1.0` |
 | PostgreSQL | 13 | `postgres:13` |
 | Docker Compose | ≥ 2.14 | проверено на v5.1.4 |
 
-Образы закреплены по тегам, `latest` не используется. `apache/hadoop:3` — плавающий
-тег, поэтому взят конкретный `3.3.6` (Hadoop 3.3.x).
+Кастомные образы лежат в публичном Docker Hub
+[`mrsalt3000`](https://hub.docker.com/u/mrsalt3000) (`hadoop-lab-*`); compose
+тянет их по тегам, `latest` не используется. `apache/hadoop:3` — плавающий тег,
+поэтому взят конкретный `3.3.6` (Hadoop 3.3.x).
 
 ## Требования
 
@@ -73,8 +75,9 @@ swap=4GB
 
 ```
 .
-├── docker-compose.yml
-├── .env                          # AIRFLOW_UID=50000, пароли, зеркала, ресурсы воркера
+├── docker-compose.yml            # тянет готовые образы из Docker Hub
+├── docker-compose.build.yml      # только для локальной сборки maintainers
+├── .env                          # DOCKERHUB_USER, AIRFLOW_UID, пароли, ресурсы
 ├── AGENTS.md                     # правила: задача ↔ теория, проверки портала
 ├── docker/
 │   ├── airflow/
@@ -117,25 +120,40 @@ swap=4GB
 └── plugins/
 ```
 
-## Сборка и запуск
+## Запуск из Docker Hub
 
-Порядок важен: Airflow-образ копирует Java 11 и Spark 3.3.4 из собранного
-Spark-образа (см. «Отклонения»), поэтому сначала собираем Spark:
+Кастомные образы опубликованы в Docker Hub под `mrsalt3000/hadoop-lab-*`; собирать
+ничего не нужно. Достаточно скачать их и поднять compose:
 
 ```bash
 cd /home/mrsalt/projects/learning_aiflow_hadoop_pyspark
-docker compose build spark-master spark-worker
-docker compose build resourcemanager
-docker compose build airflow-webserver
-docker compose build jupyter
-docker compose build portal
+docker compose pull
 docker compose up -d
 docker compose ps
 ```
 
-Первый запуск: скачиваются образы, форматируется HDFS, инициализируется metadata DB
-Airflow, создаётся пользователь `admin/admin`. `airflow-init` завершается с кодом 0 —
-это нормально.
+Первый запуск: скачиваются образы (около 11 ГБ), форматируется HDFS,
+инициализируется metadata DB Airflow, создаётся пользователь `admin/admin`.
+`airflow-init` и `airflow-seed` завершаются с кодом 0 — это нормально.
+
+В нестабильной сети Docker Hub может ответить `TLS handshake timeout`; повторите
+`docker compose pull` — слои уже скачанные, докачка идёт с места обрыва. Desktop-ярлык
+делает до пяти попыток автоматически.
+
+Если образы нужно собрать самому (например, после правки Dockerfile), есть
+отдельный override; обычный `docker compose up` его не использует:
+
+```bash
+COMPOSE_BUILD="docker compose -f docker-compose.yml -f docker-compose.build.yml"
+$COMPOSE_BUILD build spark-master
+$COMPOSE_BUILD build airflow-webserver jupyter resourcemanager
+$COMPOSE_BUILD build portal
+docker compose up -d
+```
+
+Порядок сборки важен: Airflow, Jupyter и YARN используют Spark-образ как базу
+(см. «Отклонения»). Для форка с другим Docker Hub-аккаунтом поменяйте
+`DOCKERHUB_USER` в `.env`.
 
 Открыть:
 
@@ -149,8 +167,8 @@ Airflow, создаётся пользователь `admin/admin`. `airflow-ini
 ## Проверка (все пункты выполнены на этом стенде)
 
 ```bash
-# 1. Сборка и статусы
-docker compose build                 # при уже собранном Spark — без ошибок
+# 1. Образы и статусы
+docker compose pull                  # кастомные образы из mrsalt3000/hadoop-lab-*
 docker compose ps                    # webserver/postgres/spark-*/namenode healthy
 
 # 2. Версии в Airflow
@@ -233,7 +251,7 @@ DAG также запускается из UI: `spark_hdfs_demo` → Trigger DAG
   иначе воркеры/драйвер получили бы недоступное имя контейнера). Worker —
   `SPARK_WORKER_MEMORY=4g`, `SPARK_WORKER_CORES=4`.
 - **YARN.** `resourcemanager` (UI `:8088`, RPC `:8032`) и `nodemanager`
-  (4096 МБ / 4 vCPU, очередь `default`). Образ `hadoop-lab/yarn:3.3.6-py3.9` —
+  (4096 МБ / 4 vCPU, очередь `default`). Образ `mrsalt3000/hadoop-lab-yarn:3.3.6-py3.9` —
   дистрибутив Hadoop 3.3.6 поверх Python 3.9/Java 11: в оригинальном образе Hadoop
   только python2.7, а PySpark-исполнителям нужен python3. Staging-каталог
   `hdfs:///tmp/spark-staging` (777) создаёт one-shot сервис `hdfs-init`.
@@ -262,7 +280,7 @@ DAG также запускается из UI: `spark_hdfs_demo` → Trigger DAG
 JupyterLab и Spark-драйвер живут в нём (client mode), исполнители — на
 `spark-worker`, данные — в HDFS. Кластер и оркестратор от Jupyter не зависят.
 
-- образ `hadoop-lab/jupyter:3.3.4-py3.9` = Spark-клиент (Java 11, Spark 3.3.4,
+- образ `mrsalt3000/hadoop-lab-jupyter:3.3.4-py3.9` = Spark-клиент (Java 11, Spark 3.3.4,
   pyspark 3.3.4) + JupyterLab 3.6.8;
 - вход: <http://localhost:8889/lab?token=lab> (8888 на хосте занят другим Jupyter);
 - в ноутбуке: `master("spark://spark-master:7077")` (файл `01_...`) или `master("yarn")`
@@ -294,7 +312,8 @@ docker compose exec namenode hdfs dfs -ls /data/out_yarn_jupyter
 
 ## Портал и задачник
 
-Портал — <http://localhost:8090> (FastAPI + SQLite, образ `hadoop-lab/portal:1.0`).
+Портал — <http://localhost:8090> (FastAPI + SQLite, образ
+`mrsalt3000/hadoop-lab-portal:1.0`).
 Страницы:
 
 - **Обзор** — карточки Airflow, YARN, Jupyter, Spark и HDFS со статусами (портал
@@ -351,7 +370,7 @@ for name in ["users", "products", "orders", "events", "events_small", "yarn_apps
    зеркала (Aliyun/archive/Yandex/Huawei) с ретраями и снимает `Check-Valid-Until`.
    В этой сети apt к Debian-зеркалам всё равно работал нестабильно, поэтому
    **Airflow-образ не устанавливает Java через apt**, а копирует OpenJDK 11 и Spark 3.3.4
-   из уже собранного `hadoop-lab/spark:3.3.4-py3.9` (тот же Debian-пакет
+   из уже собранного `mrsalt3000/hadoop-lab-spark:3.3.4-py3.9` (тот же Debian-пакет
    `openjdk-11-jre-headless` и тот же `spark-3.3.4-bin-hadoop3.tgz`, проверенный по sha512).
    Цена — жёсткий порядок сборки: сначала Spark-образ.
 3. **Провайдер Spark.** Vendored `docker/airflow/constraints-3.9.txt` — копия
@@ -374,7 +393,7 @@ for name in ["users", "products", "orders", "events", "events_small", "yarn_apps
    что база Airflow 2.6.3 старая). Обе — Python 3.9, требование выполнено.
 7. **YARN-узел на кастомном образе.** Оригинальный `apache/hadoop:3.3.6` содержит только
    python2.7, а PySpark-исполнителям нужен python3. Поэтому `docker/yarn/Dockerfile`
-   копирует дистрибутив Hadoop 3.3.6 в `hadoop-lab/spark:3.3.4-py3.9` (Python 3.9,
+   копирует дистрибутив Hadoop 3.3.6 в `mrsalt3000/hadoop-lab-spark:3.3.4-py3.9` (Python 3.9,
    Java 11). Native-библиотеки Hadoop собраны под CentOS 7 и на Debian не загружаются —
    Hadoop использует Java-реализации (в логах предупреждение `NativeCodeLoader`).
    ResourceManager, NodeManager и оба приложения проверены живым прогоном.

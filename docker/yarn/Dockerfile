@@ -4,7 +4,8 @@
 ARG HADOOP_IMAGE=apache/hadoop:3.3.6
 FROM ${HADOOP_IMAGE} AS hadoop-dist
 
-FROM hadoop-lab/spark:3.3.4-py3.9
+ARG SPARK_BASE_IMAGE=hadoop-lab/spark:3.3.4-py3.9
+FROM ${SPARK_BASE_IMAGE}
 
 ARG HADOOP_VERSION=3.3.6
 
